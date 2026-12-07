@@ -52,10 +52,18 @@ def main():
 ```
 上記コードでは2つのプロセスを生成しており、それらでint型の`Value('i', 0)`を共有しており、各プロセスでその値をインクリメントしています。したがって、この値がIPCのなんらかの機構を用いてこの2つのプロセスで共有されているはずです。
 
-詳細をすっとばして、コードを追っていくと最終的に下の箇所にたどり着きます。
+では、まず`Value('i', 0)`の初期化の箇所についてコードを追っていきます。すると最終的に下の箇所にたどり着きます。
 https://github.com/python/cpython/blob/a5f244d627a6815cf2d8ccec836b9b52eb3e8de2/Lib/multiprocessing/heap.py#L67-L90
 
+83行目で一時ファイルを作っていることがわかるかと思います。驚くことに、**Pythonで `multiprocessing.Value`を使用する際は、共有したいデータを一時ファイルに保持してる**のです。もう少し詳細の処理を説明すると、ファイル作成後に`os.unlink(name)`を呼び出していて、ファイルの名前をファイルシステムから削除し、ファイルが閉じられたタイミングでファイルが削除されるようになっています[^2]。おそらくこれはこの一時ファイルが削除されたりすることを防ぐためだと思われます[^3]。その後、ファイルをサイズ分だけ`os.ftruncate(self.fd, size)`により拡張し、最後に`mmap.mmap(self.fd, self.size)`でそのファイルをメモリ空間にマップしています。
 
+[^2]: https://man7.org/linux/man-pages/man2/unlink.2.html#DESCRIPTION
+[^3]: ファイルがつくられてから`unlink`が実行される間にファイルが削除されたらバグが生じそうですが、この操作をアトミックに保つのはできないのでしょうか...?
+
+Python2では、このあたりの処理は、後述する`multiprocessing.SharedMemory`でも使われている、アノニマスマッピングを使っていたものの、以下のコミットから一時ファイルを使うように変更されており、その理由までは深く追えていません...
+https://github.com/python/cpython/commit/84ed9a68bd9a13252b376b21a9167dabae254325
+
+windowsでは処理が違います
 
 https://github.com/python/cpython/issues/75102
 
